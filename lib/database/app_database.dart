@@ -11,6 +11,8 @@ part 'app_database.g.dart';
     Medications,
     Reminders,
     JournalEntries,
+    Appointments,
+    DailyActivities,
     Documents,
     Caregivers,
     UserProfiles,
@@ -25,31 +27,37 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor]) : super(executor ?? _openConnection());
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-    onCreate: (m) async => m.createAll(),
+    onCreate: (m) async {
+      await m.createAll();
+    },
     onUpgrade: (m, from, to) async {
+      // ── Migration version 1 → 2 ──────────────────────────────
       if (from < 2) {
-        await m.addColumn(userProfiles, userProfiles.phone as GeneratedColumn);
-        await m.addColumn(documents, documents.storagePath as GeneratedColumn);
-        await m.addColumn(documents, documents.downloadUrl as GeneratedColumn);
-        await m.addColumn(documents, documents.mimeType as GeneratedColumn);
-        await m.addColumn(documents, documents.sizeBytes as GeneratedColumn);
-        await m.addColumn(documents, documents.createdAt as GeneratedColumn);
-        await m.addColumn(caregivers, caregivers.status as GeneratedColumn);
-        await m.addColumn(caregivers, caregivers.invitedAt as GeneratedColumn);
-        await m.addColumn(shareTokens, shareTokens.redeemed as GeneratedColumn);
-        await m.addColumn(shareTokens, shareTokens.redeemedAt as GeneratedColumn);
+        await m.addColumn(userProfiles, userProfiles.phone);
+        await m.addColumn(documents, documents.storagePath);
+        await m.addColumn(documents, documents.downloadUrl);
+        await m.addColumn(documents, documents.mimeType);
+        await m.addColumn(documents, documents.sizeBytes);
+        await m.addColumn(documents, documents.createdAt);
+        await m.addColumn(caregivers, caregivers.status);
+        await m.addColumn(caregivers, caregivers.invitedAt);
+        await m.addColumn(shareTokens, shareTokens.redeemed);
+        await m.addColumn(shareTokens, shareTokens.redeemedAt);
+        await m.addColumn(emergencyAccessCodes, emergencyAccessCodes.redeemed);
         await m.addColumn(
           emergencyAccessCodes,
-          emergencyAccessCodes.redeemed as GeneratedColumn,
+          emergencyAccessCodes.redeemedAt,
         );
-        await m.addColumn(
-          emergencyAccessCodes,
-          emergencyAccessCodes.redeemedAt as GeneratedColumn,
-        );
+      }
+
+      // ── Migration version 2 → 3 ──────────────────────────────
+      if (from < 3) {
+        await m.createTable(appointments);
+        await m.createTable(dailyActivities);
       }
     },
   );

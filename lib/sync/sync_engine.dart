@@ -26,145 +26,508 @@ class SyncEngine {
   final OutboxService _outbox;
   final FirebaseFirestore? _providedFs;
   final Connectivity _connectivity;
+
   FirebaseFirestore? _cachedFs;
 
   FirebaseFirestore get _fs =>
       _providedFs ?? (_cachedFs ??= FirebaseFirestore.instance);
 
   String? _userId;
+
   Timer? _debounce;
+  Timer? _retryTimer;
+
   bool _running = false;
+  bool _syncRequested = false;
+  bool _disposed = false;
+
+  int _retryAttempt = 0;
+
+  static const Duration _initialRetryDelay = Duration(seconds: 2);
+
+  static const Duration _maxRetryDelay = Duration(minutes: 5);
+
+  static const Duration _syncDebounce = Duration(milliseconds: 700);
+
+  static const Duration _pullOverlap = Duration(seconds: 2);
+
+  static const int _pushChunkSize = 400;
+  static const int _pullPageSize = 500;
+
+  static const Set<String> _allowedOperations = {
+    SyncOps.create,
+    SyncOps.update,
+    SyncOps.delete,
+  };
+
   StreamSubscription<List<ConnectivityResult>>? _connSub;
 
-  final _phaseController = StreamController<SyncPhase>.broadcast();
+  final StreamController<SyncPhase> _phaseController =
+      StreamController<SyncPhase>.broadcast();
+
   Stream<SyncPhase> get phase => _phaseController.stream;
+
   SyncPhase _phase = SyncPhase.idle;
+
   SyncPhase get currentPhase => _phase;
 
+  // ============================================================
+  // START / STOP
+  // ============================================================
+
   void start(String userId) {
-    _userId = userId;
+    if (_disposed) {
+      throw StateError('SyncEngine sudah di-dispose.');
+    }
+
+    final normalizedUserId = userId.trim();
+
+    if (normalizedUserId.isEmpty) {
+      throw ArgumentError('User ID tidak boleh kosong.');
+    }
+
+    final accountChanged = _userId != normalizedUserId;
+
+    if (accountChanged) {
+      _debounce?.cancel();
+      _debounce = null;
+
+      _resetRetry();
+      _syncRequested = false;
+    }
+
+    _userId = normalizedUserId;
+
     _connSub?.cancel();
-    _connSub = _connectivity.onConnectivityChanged.listen((results) {
-      if (results.any((r) => r != ConnectivityResult.none)) {
-        requestSync();
-      } else {
-        _setPhase(SyncPhase.offline);
-      }
-    });
+
+    _connSub = _connectivity.onConnectivityChanged.listen(
+      (results) {
+        if (_userId == null || _disposed) return;
+
+        final isConnected = results.any(
+          (result) => result != ConnectivityResult.none,
+        );
+
+        if (isConnected) {
+          _resetRetry();
+          requestSync();
+        } else {
+          _setPhase(SyncPhase.offline);
+        }
+      },
+      onError: (_) {
+        if (_userId == null || _disposed) return;
+
+        _setPhase(SyncPhase.error);
+        _scheduleRetry();
+      },
+    );
+
     requestSync();
   }
 
   void stop() {
     _debounce?.cancel();
+    _debounce = null;
+
+    _resetRetry();
+
     _connSub?.cancel();
+    _connSub = null;
+
     _userId = null;
-    _setPhase(SyncPhase.idle);
+    _syncRequested = false;
+
+    if (!_running) {
+      _setPhase(SyncPhase.idle);
+    }
   }
 
+  // ============================================================
+  // REQUEST SYNC
+  // ============================================================
+
   void requestSync() {
-    if (_userId == null) return;
+    if (_userId == null || _disposed) return;
+
     _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 700), () {
-      unawaited(syncNow());
+
+    _debounce = Timer(_syncDebounce, () {
+      if (!_disposed) {
+        unawaited(syncNow());
+      }
     });
   }
 
-  Future<void> syncNow() async {
-    final uid = _userId;
-    if (uid == null || _running) return;
+  // ============================================================
+  // AUTOMATIC RETRY
+  // ============================================================
 
-    final results = await _connectivity.checkConnectivity();
-    if (results.every((r) => r == ConnectivityResult.none)) {
-      _setPhase(SyncPhase.offline);
+  void _scheduleRetry() {
+    if (_userId == null || _disposed) return;
+
+    if (_retryTimer?.isActive ?? false) return;
+
+    final exponent = _retryAttempt.clamp(0, 8).toInt();
+    final multiplier = 1 << exponent;
+
+    final delayMilliseconds = (_initialRetryDelay.inMilliseconds * multiplier)
+        .clamp(_initialRetryDelay.inMilliseconds, _maxRetryDelay.inMilliseconds)
+        .toInt();
+
+    _retryAttempt++;
+
+    _retryTimer = Timer(Duration(milliseconds: delayMilliseconds), () {
+      _retryTimer = null;
+
+      if (_userId != null && !_disposed) {
+        requestSync();
+      }
+    });
+  }
+
+  void _resetRetry() {
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    _retryAttempt = 0;
+  }
+
+  // ============================================================
+  // SYNC CONTROLLER
+  // ============================================================
+
+  Future<void> syncNow() async {
+    if (_userId == null || _disposed) return;
+
+    if (_running) {
+      _syncRequested = true;
       return;
     }
 
     _running = true;
-    _setPhase(SyncPhase.syncing);
+
     try {
-      await _push(uid);
-      await _pull(uid);
-      _setPhase(SyncPhase.idle);
+      do {
+        _syncRequested = false;
+
+        final uid = _userId;
+
+        if (uid == null || _disposed) break;
+
+        final results = await _connectivity.checkConnectivity();
+
+        if (_userId != uid) {
+          _syncRequested = true;
+          continue;
+        }
+
+        final isOffline = results.every(
+          (result) => result == ConnectivityResult.none,
+        );
+
+        if (isOffline) {
+          _setPhase(SyncPhase.offline);
+          break;
+        }
+
+        _setPhase(SyncPhase.syncing);
+
+        // PUSH: LOCAL DATABASE -> FIRESTORE
+        final pushHadFailure = await _push(uid);
+
+        if (_userId != uid) {
+          _syncRequested = true;
+          continue;
+        }
+
+        // PULL: FIRESTORE -> LOCAL DATABASE
+        await _pull(uid);
+
+        if (_userId != uid) {
+          _syncRequested = true;
+          continue;
+        }
+
+        if (pushHadFailure) {
+          _scheduleRetry();
+          _syncRequested = false;
+          break;
+        }
+
+        _resetRetry();
+      } while (_syncRequested && _userId != null && !_disposed);
+
+      if (_userId == null || _disposed) {
+        _setPhase(SyncPhase.idle);
+      } else if (_phase == SyncPhase.syncing) {
+        _setPhase(SyncPhase.idle);
+      }
     } catch (e) {
-      _setPhase(SyncPhase.error);
-      rethrow;
+      if (!_disposed) {
+        _setPhase(SyncPhase.error);
+        _scheduleRetry();
+      }
     } finally {
       _running = false;
+
+      if (_syncRequested && _userId != null && !_disposed) {
+        requestSync();
+      }
     }
   }
 
-  Future<void> _push(String uid) async {
-    final pending = await _outbox.pending(uid);
-    if (pending.isEmpty) return;
+  // ============================================================
+  // VALIDATE OUTBOX PAYLOAD
+  // ============================================================
 
-    const chunk = 400;
-    for (var i = 0; i < pending.length; i += chunk) {
-      final slice = pending.skip(i).take(chunk).toList();
-      final batch = _fs.batch();
-      final succeeded = <SyncOutboxRow>[];
+  Map<String, dynamic> _validatePayload(SyncOutboxRow item) {
+    if (!_allowedOperations.contains(item.operation)) {
+      throw FormatException('Operasi Outbox tidak valid: ${item.operation}');
+    }
+
+    final decoded = jsonDecode(item.payloadJson);
+
+    if (decoded is! Map) {
+      throw const FormatException('Payload Outbox bukan objek JSON.');
+    }
+
+    final payload = Map<String, dynamic>.from(decoded);
+
+    final payloadId = payload['id'];
+
+    if (payloadId != null && payloadId.toString() != item.entityId) {
+      throw FormatException(
+        'ID payload tidak cocok dengan ID Outbox: ${item.entityId}',
+      );
+    }
+
+    payload['id'] = item.entityId;
+
+    if (item.operation == SyncOps.delete) {
+      if (payload['deletedAt'] == null) {
+        throw const FormatException('Operasi delete harus memiliki deletedAt.');
+      }
+
+      if (payload['updatedAt'] == null) {
+        throw const FormatException('Operasi delete harus memiliki updatedAt.');
+      }
+
+      if (_parseDateTime(payload['deletedAt']) == null) {
+        throw const FormatException('Format deletedAt tidak valid.');
+      }
+
+      if (_parseDateTime(payload['updatedAt']) == null) {
+        throw const FormatException('Format updatedAt tidak valid.');
+      }
+    }
+
+    return payload;
+  }
+
+  // ============================================================
+  // PUSH: LOCAL DATABASE -> FIRESTORE
+  // ============================================================
+
+  Future<bool> _push(String uid) async {
+    final pending = await _outbox.pending(uid);
+
+    if (pending.isEmpty) return false;
+
+    var hadFailure = false;
+
+    for (var i = 0; i < pending.length; i += _pushChunkSize) {
+      if (_userId != uid || _disposed) break;
+
+      final slice = pending.skip(i).take(_pushChunkSize).toList();
 
       for (final item in slice) {
-        try {
-          final ref = _docRef(uid, item.entityType, item.entityId);
-          final payload = Map<String, dynamic>.from(
-            jsonDecode(item.payloadJson) as Map,
-          );
-          if (item.operation == SyncOps.delete) {
-            batch.set(ref, payload, SetOptions(merge: true));
-          } else {
-            batch.set(ref, payload, SetOptions(merge: true));
-          }
-          succeeded.add(item);
-        } catch (e) {
-          await _outbox.markAttempt(item.id, e.toString());
-        }
-      }
+        if (_userId != uid || _disposed) break;
 
-      if (succeeded.isEmpty) continue;
-      await batch.commit();
-      for (final item in succeeded) {
-        await _outbox.remove(item.id);
-        await _markLocalSynced(uid, item.entityType, item.entityId);
+        try {
+          // 1. Validasi payload
+          final payload = _validatePayload(item);
+
+          // 2. Tentukan dokumen Firestore
+          final ref = _docRef(uid, item.entityType, item.entityId);
+
+          // 3. Kirim hanya satu dokumen
+          // Operasi delete tetap menggunakan soft delete.
+          await ref.set(payload, SetOptions(merge: true));
+
+          // 4. Hapus Outbox setelah Firestore berhasil menerima data
+          await _outbox.remove(item.id);
+
+          // 5. Tandai data lokal sebagai synced
+          await _markLocalSynced(uid, item.entityType, item.entityId);
+        } catch (e) {
+          hadFailure = true;
+
+          // Simpan informasi kegagalan agar bisa dicoba kembali.
+          await _outbox.markAttempt(item.id, e.toString());
+
+          // Jangan hentikan seluruh proses.
+          // Dokumen berikutnya tetap dicoba.
+          continue;
+        }
       }
     }
 
-    await _setMeta(uid, SyncMetaKeys.lastPushAt, DateTime.now().toUtc());
+    // Perbarui waktu push hanya jika semua dokumen berhasil.
+    if (!hadFailure && _userId == uid && !_disposed) {
+      await _setMeta(uid, SyncMetaKeys.lastPushAt, DateTime.now().toUtc());
+    }
+
+    return hadFailure;
   }
+
+  // ============================================================
+  // PULL: FIRESTORE -> LOCAL DATABASE
+  // ============================================================
 
   Future<void> _pull(String uid) async {
-    final lastPulled = await _getMeta(uid, SyncMetaKeys.lastPulledAt);
-    final since = lastPulled != null ? DateTime.tryParse(lastPulled) : null;
-    var newest = since;
-
     for (final type in EntityTypes.all) {
-      Query<Map<String, dynamic>> q = _collection(uid, type);
-      if (since != null) {
-        q = q.where('updatedAt', isGreaterThan: since.toIso8601String());
-      }
-      final snap = await q.limit(500).get();
-      for (final doc in snap.docs) {
-        final data = doc.data();
-        final updatedAt = DateTime.tryParse(data['updatedAt'] as String? ?? '');
-        if (updatedAt != null &&
-            (newest == null || updatedAt.isAfter(newest))) {
-          newest = updatedAt;
-        }
-        // remote wins: upsert local and drop outbox for this entity.
-        await _applyRemote(uid, type, data);
-        await _outbox.removeForEntity(
-          userId: uid,
-          entityType: type,
-          entityId: data['id'] as String? ?? doc.id,
+      if (_userId != uid || _disposed) return;
+
+      final checkpointKey = SyncMetaKeys.lastPulledAtFor(type);
+
+      final lastPulled = await _getMeta(uid, checkpointKey);
+
+      final since = lastPulled != null ? DateTime.tryParse(lastPulled) : null;
+
+      final querySince = since?.subtract(_pullOverlap);
+
+      var newest = since;
+      var hasPendingConflict = false;
+
+      Query<Map<String, dynamic>> query = _collection(
+        uid,
+        type,
+      ).orderBy('updatedAt');
+
+      if (querySince != null) {
+        query = query.where(
+          'updatedAt',
+          isGreaterThan: querySince.toIso8601String(),
         );
       }
+
+      DocumentSnapshot<Map<String, dynamic>>? lastDocument;
+
+      while (true) {
+        if (_userId != uid || _disposed) return;
+
+        var pageQuery = query.limit(_pullPageSize);
+
+        if (lastDocument != null) {
+          pageQuery = pageQuery.startAfterDocument(lastDocument);
+        }
+
+        final snapshot = await pageQuery.get();
+
+        if (_userId != uid || _disposed) return;
+
+        if (snapshot.docs.isEmpty) break;
+
+        for (final doc in snapshot.docs) {
+          if (_userId != uid || _disposed) return;
+
+          final data = Map<String, dynamic>.from(doc.data());
+
+          data['id'] ??= doc.id;
+
+          final updatedAt = _parseDateTime(data['updatedAt']);
+
+          if (updatedAt != null &&
+              (newest == null || updatedAt.isAfter(newest))) {
+            newest = updatedAt;
+          }
+
+          final applied = await _applyRemoteSafely(uid, type, doc.id, data);
+
+          if (!applied) {
+            hasPendingConflict = true;
+          }
+        }
+
+        lastDocument = snapshot.docs.last;
+
+        if (snapshot.docs.length < _pullPageSize) {
+          break;
+        }
+      }
+
+      if (_userId != uid || _disposed) return;
+
+      // Jangan majukan checkpoint jika ada konflik lokal.
+      if (hasPendingConflict) continue;
+
+      if (newest != null && (since == null || newest.isAfter(since))) {
+        await _setMeta(uid, checkpointKey, newest);
+      }
+    }
+  }
+
+  // ============================================================
+  // DATE PARSER
+  // ============================================================
+
+  DateTime? _parseDateTime(dynamic value) {
+    if (value == null) return null;
+
+    if (value is DateTime) {
+      return value.toUtc();
     }
 
-    await _setMeta(
-      uid,
-      SyncMetaKeys.lastPulledAt,
-      newest ?? DateTime.now().toUtc(),
-    );
+    if (value is Timestamp) {
+      return value.toDate().toUtc();
+    }
+
+    if (value is String) {
+      return DateTime.tryParse(value)?.toUtc();
+    }
+
+    return null;
   }
+
+  // ============================================================
+  // APPLY REMOTE SAFELY
+  // ============================================================
+
+  Future<bool> _applyRemoteSafely(
+    String uid,
+    String type,
+    String documentId,
+    Map<String, dynamic> data,
+  ) async {
+    final id = data['id'] as String? ?? documentId;
+
+    if (id.isEmpty) return true;
+
+    if (_userId != uid || _disposed) return false;
+
+    return _db.transaction(() async {
+      final pending =
+          await (_db.select(_db.syncOutbox)..where(
+                (t) =>
+                    t.userId.equals(uid) &
+                    t.entityType.equals(type) &
+                    t.entityId.equals(id),
+              ))
+              .getSingleOrNull();
+
+      if (pending != null) return false;
+
+      data['id'] = id;
+
+      await _applyRemote(uid, type, data);
+
+      return true;
+    });
+  }
+
+  // ============================================================
+  // APPLY REMOTE DATA
+  // ============================================================
 
   Future<void> _applyRemote(
     String uid,
@@ -172,13 +535,13 @@ class SyncEngine {
     Map<String, dynamic> data,
   ) async {
     final id = data['id'] as String?;
-    if (id == null) return;
+
+    if (id == null || id.isEmpty) return;
+
     final updatedAt =
-        DateTime.tryParse(data['updatedAt'] as String? ?? '') ??
-        DateTime.now().toUtc();
-    final deletedAt = data['deletedAt'] != null
-        ? DateTime.tryParse(data['deletedAt'] as String)
-        : null;
+        _parseDateTime(data['updatedAt']) ?? DateTime.now().toUtc();
+
+    final deletedAt = _parseDateTime(data['deletedAt']);
 
     switch (type) {
       case EntityTypes.medications:
@@ -197,6 +560,7 @@ class SyncEngine {
                 deletedAt: Value(deletedAt),
               ),
             );
+
       case EntityTypes.reminders:
         await _db
             .into(_db.reminders)
@@ -214,6 +578,7 @@ class SyncEngine {
                 deletedAt: Value(deletedAt),
               ),
             );
+
       case EntityTypes.journalEntries:
         await _db
             .into(_db.journalEntries)
@@ -234,6 +599,7 @@ class SyncEngine {
                 deletedAt: Value(deletedAt),
               ),
             );
+
       case EntityTypes.documents:
         await _db
             .into(_db.documents)
@@ -249,14 +615,13 @@ class SyncEngine {
                 downloadUrl: Value(data['downloadUrl'] as String?),
                 mimeType: Value(data['mimeType'] as String?),
                 sizeBytes: Value((data['sizeBytes'] as num?)?.toInt()),
-                createdAt: Value(
-                  DateTime.tryParse(data['createdAt'] as String? ?? ''),
-                ),
+                createdAt: Value(_parseDateTime(data['createdAt'])),
                 updatedAt: updatedAt,
                 syncStatus: const Value(SyncStatuses.synced),
                 deletedAt: Value(deletedAt),
               ),
             );
+
       case EntityTypes.caregivers:
         await _db
             .into(_db.caregivers)
@@ -272,14 +637,13 @@ class SyncEngine {
                   data['notificationsEnabled'] as bool? ?? true,
                 ),
                 status: Value(data['status'] as String? ?? 'pending'),
-                invitedAt: Value(
-                  DateTime.tryParse(data['invitedAt'] as String? ?? ''),
-                ),
+                invitedAt: Value(_parseDateTime(data['invitedAt'])),
                 updatedAt: updatedAt,
                 syncStatus: const Value(SyncStatuses.synced),
                 deletedAt: Value(deletedAt),
               ),
             );
+
       case EntityTypes.profile:
         await _db
             .into(_db.userProfiles)
@@ -306,6 +670,7 @@ class SyncEngine {
                 deletedAt: Value(deletedAt),
               ),
             );
+
       case EntityTypes.metricPoints:
         await _db
             .into(_db.metricPoints)
@@ -316,15 +681,14 @@ class SyncEngine {
                 seriesKey: data['seriesKey'] as String? ?? '',
                 label: data['label'] as String? ?? '',
                 unit: data['unit'] as String? ?? '',
-                date:
-                    DateTime.tryParse(data['date'] as String? ?? '') ??
-                    updatedAt,
+                date: _parseDateTime(data['date']) ?? updatedAt,
                 value: (data['value'] as num?)?.toDouble() ?? 0,
                 updatedAt: updatedAt,
                 syncStatus: const Value(SyncStatuses.synced),
                 deletedAt: Value(deletedAt),
               ),
             );
+
       case EntityTypes.shareTokens:
         await _db
             .into(_db.shareTokens)
@@ -334,18 +698,15 @@ class SyncEngine {
                 userId: uid,
                 token: data['token'] as String? ?? '',
                 doctorName: data['doctorName'] as String? ?? '',
-                expiresAt:
-                    DateTime.tryParse(data['expiresAt'] as String? ?? '') ??
-                    updatedAt,
+                expiresAt: _parseDateTime(data['expiresAt']) ?? updatedAt,
                 redeemed: Value(data['redeemed'] as bool? ?? false),
-                redeemedAt: Value(
-                  DateTime.tryParse(data['redeemedAt'] as String? ?? ''),
-                ),
+                redeemedAt: Value(_parseDateTime(data['redeemedAt'])),
                 updatedAt: updatedAt,
                 syncStatus: const Value(SyncStatuses.synced),
                 deletedAt: Value(deletedAt),
               ),
             );
+
       case EntityTypes.emergencyAccess:
         await _db
             .into(_db.emergencyAccessCodes)
@@ -354,99 +715,186 @@ class SyncEngine {
                 id: id,
                 userId: uid,
                 code: data['code'] as String? ?? '',
-                expiresAt:
-                    DateTime.tryParse(data['expiresAt'] as String? ?? '') ??
-                    updatedAt,
+                expiresAt: _parseDateTime(data['expiresAt']) ?? updatedAt,
                 scope: data['scope'] as String? ?? 'summary',
                 redeemed: Value(data['redeemed'] as bool? ?? false),
-                redeemedAt: Value(
-                  DateTime.tryParse(data['redeemedAt'] as String? ?? ''),
-                ),
+                redeemedAt: Value(_parseDateTime(data['redeemedAt'])),
                 updatedAt: updatedAt,
                 syncStatus: const Value(SyncStatuses.synced),
                 deletedAt: Value(deletedAt),
               ),
             );
+
+      case EntityTypes.appointments:
+        await _db
+            .into(_db.appointments)
+            .insertOnConflictUpdate(
+              AppointmentsCompanion.insert(
+                id: id,
+                userId: uid,
+                title: data['title'] as String? ?? '',
+                facility: data['facility'] as String? ?? '',
+                doctor: data['doctor'] as String? ?? '',
+                date: _parseDateTime(data['date']) ?? updatedAt,
+                note: data['note'] as String? ?? '',
+                updatedAt: updatedAt,
+                syncStatus: const Value(SyncStatuses.synced),
+                deletedAt: Value(deletedAt),
+              ),
+            );
+
+      case EntityTypes.dailyActivities:
+        await _db
+            .into(_db.dailyActivities)
+            .insertOnConflictUpdate(
+              DailyActivitiesCompanion.insert(
+                id: id,
+                userId: uid,
+                title: data['title'] as String? ?? '',
+                category: data['category'] as String? ?? '',
+                date: _parseDateTime(data['date']) ?? updatedAt,
+                hour: (data['hour'] as num?)?.toInt() ?? 0,
+                minute: (data['minute'] as num?)?.toInt() ?? 0,
+                note: data['note'] as String? ?? '',
+                isCompleted: Value(data['isCompleted'] as bool? ?? false),
+                updatedAt: updatedAt,
+                syncStatus: const Value(SyncStatuses.synced),
+                deletedAt: Value(deletedAt),
+              ),
+            );
+
+      default:
+        break;
     }
   }
+
+  // ============================================================
+  // MARK LOCAL DATA AS SYNCED
+  // ============================================================
 
   Future<void> _markLocalSynced(
     String uid,
     String type,
     String entityId,
   ) async {
-    switch (type) {
-      case EntityTypes.medications:
-        await (_db.update(
-          _db.medications,
-        )..where((t) => t.id.equals(entityId) & t.userId.equals(uid))).write(
-          const MedicationsCompanion(syncStatus: Value(SyncStatuses.synced)),
-        );
-      case EntityTypes.reminders:
-        await (_db.update(
-          _db.reminders,
-        )..where((t) => t.id.equals(entityId) & t.userId.equals(uid))).write(
-          const RemindersCompanion(syncStatus: Value(SyncStatuses.synced)),
-        );
-      case EntityTypes.journalEntries:
-        await (_db.update(
-          _db.journalEntries,
-        )..where((t) => t.id.equals(entityId) & t.userId.equals(uid))).write(
-          const JournalEntriesCompanion(syncStatus: Value(SyncStatuses.synced)),
-        );
-      case EntityTypes.documents:
-        await (_db.update(
-          _db.documents,
-        )..where((t) => t.id.equals(entityId) & t.userId.equals(uid))).write(
-          const DocumentsCompanion(syncStatus: Value(SyncStatuses.synced)),
-        );
-      case EntityTypes.caregivers:
-        await (_db.update(
-          _db.caregivers,
-        )..where((t) => t.id.equals(entityId) & t.userId.equals(uid))).write(
-          const CaregiversCompanion(syncStatus: Value(SyncStatuses.synced)),
-        );
-      case EntityTypes.profile:
-        await (_db.update(
-          _db.userProfiles,
-        )..where((t) => t.id.equals(entityId) & t.userId.equals(uid))).write(
-          const UserProfilesCompanion(syncStatus: Value(SyncStatuses.synced)),
-        );
-      case EntityTypes.metricPoints:
-        await (_db.update(
-          _db.metricPoints,
-        )..where((t) => t.id.equals(entityId) & t.userId.equals(uid))).write(
-          const MetricPointsCompanion(syncStatus: Value(SyncStatuses.synced)),
-        );
-      case EntityTypes.shareTokens:
-        await (_db.update(
-          _db.shareTokens,
-        )..where((t) => t.id.equals(entityId) & t.userId.equals(uid))).write(
-          const ShareTokensCompanion(syncStatus: Value(SyncStatuses.synced)),
-        );
-      case EntityTypes.emergencyAccess:
-        await (_db.update(
-          _db.emergencyAccessCodes,
-        )..where((t) => t.id.equals(entityId) & t.userId.equals(uid))).write(
-          const EmergencyAccessCodesCompanion(
-            syncStatus: Value(SyncStatuses.synced),
-          ),
-        );
-      case EntityTypes.users:
-        // Registry lives only in Firestore (no Drift row to mark)
-        break;
-    }
+    await _db.transaction(() async {
+      final pending =
+          await (_db.select(_db.syncOutbox)..where(
+                (t) =>
+                    t.userId.equals(uid) &
+                    t.entityType.equals(type) &
+                    t.entityId.equals(entityId),
+              ))
+              .getSingleOrNull();
+
+      if (pending != null) return;
+
+      switch (type) {
+        case EntityTypes.medications:
+          await (_db.update(
+            _db.medications,
+          )..where((t) => t.id.equals(entityId) & t.userId.equals(uid))).write(
+            const MedicationsCompanion(syncStatus: Value(SyncStatuses.synced)),
+          );
+
+        case EntityTypes.reminders:
+          await (_db.update(
+            _db.reminders,
+          )..where((t) => t.id.equals(entityId) & t.userId.equals(uid))).write(
+            const RemindersCompanion(syncStatus: Value(SyncStatuses.synced)),
+          );
+
+        case EntityTypes.journalEntries:
+          await (_db.update(
+            _db.journalEntries,
+          )..where((t) => t.id.equals(entityId) & t.userId.equals(uid))).write(
+            const JournalEntriesCompanion(
+              syncStatus: Value(SyncStatuses.synced),
+            ),
+          );
+
+        case EntityTypes.documents:
+          await (_db.update(
+            _db.documents,
+          )..where((t) => t.id.equals(entityId) & t.userId.equals(uid))).write(
+            const DocumentsCompanion(syncStatus: Value(SyncStatuses.synced)),
+          );
+
+        case EntityTypes.caregivers:
+          await (_db.update(
+            _db.caregivers,
+          )..where((t) => t.id.equals(entityId) & t.userId.equals(uid))).write(
+            const CaregiversCompanion(syncStatus: Value(SyncStatuses.synced)),
+          );
+
+        case EntityTypes.profile:
+          await (_db.update(
+            _db.userProfiles,
+          )..where((t) => t.id.equals(entityId) & t.userId.equals(uid))).write(
+            const UserProfilesCompanion(syncStatus: Value(SyncStatuses.synced)),
+          );
+
+        case EntityTypes.metricPoints:
+          await (_db.update(
+            _db.metricPoints,
+          )..where((t) => t.id.equals(entityId) & t.userId.equals(uid))).write(
+            const MetricPointsCompanion(syncStatus: Value(SyncStatuses.synced)),
+          );
+
+        case EntityTypes.shareTokens:
+          await (_db.update(
+            _db.shareTokens,
+          )..where((t) => t.id.equals(entityId) & t.userId.equals(uid))).write(
+            const ShareTokensCompanion(syncStatus: Value(SyncStatuses.synced)),
+          );
+
+        case EntityTypes.emergencyAccess:
+          await (_db.update(
+            _db.emergencyAccessCodes,
+          )..where((t) => t.id.equals(entityId) & t.userId.equals(uid))).write(
+            const EmergencyAccessCodesCompanion(
+              syncStatus: Value(SyncStatuses.synced),
+            ),
+          );
+
+        case EntityTypes.appointments:
+          await (_db.update(
+            _db.appointments,
+          )..where((t) => t.id.equals(entityId) & t.userId.equals(uid))).write(
+            const AppointmentsCompanion(syncStatus: Value(SyncStatuses.synced)),
+          );
+
+        case EntityTypes.dailyActivities:
+          await (_db.update(
+            _db.dailyActivities,
+          )..where((t) => t.id.equals(entityId) & t.userId.equals(uid))).write(
+            const DailyActivitiesCompanion(
+              syncStatus: Value(SyncStatuses.synced),
+            ),
+          );
+
+        case EntityTypes.users:
+          // Registry pengguna hanya disimpan di Firestore.
+          break;
+
+        default:
+          break;
+      }
+    });
   }
+
+  // ============================================================
+  // FIRESTORE REFERENCES
+  // ============================================================
 
   CollectionReference<Map<String, dynamic>> _collection(
     String uid,
     String type,
   ) {
-    // Top-level Care+ user registry (seed schema: users/user_00N)
     if (type == EntityTypes.users) {
       return _fs.collection(EntityTypes.users);
     }
-    // Nested care data: users/{authUid}/{entityType}
+
     return _fs.collection('users').doc(uid).collection(type);
   }
 
@@ -458,14 +906,20 @@ class SyncEngine {
     if (type == EntityTypes.users) {
       return _fs.collection(EntityTypes.users).doc(id);
     }
+
     return _collection(uid, type).doc(id);
   }
+
+  // ============================================================
+  // SYNC METADATA
+  // ============================================================
 
   Future<String?> _getMeta(String uid, String key) async {
     final row =
         await (_db.select(_db.syncMeta)
               ..where((t) => t.userId.equals(uid) & t.key.equals(key)))
             .getSingleOrNull();
+
     return row?.value;
   }
 
@@ -476,18 +930,34 @@ class SyncEngine {
           SyncMetaCompanion.insert(
             key: key,
             userId: uid,
-            value: value.toIso8601String(),
+            value: value.toUtc().toIso8601String(),
           ),
         );
   }
 
-  void _setPhase(SyncPhase p) {
-    _phase = p;
-    _phaseController.add(p);
+  // ============================================================
+  // SYNC STATUS
+  // ============================================================
+
+  void _setPhase(SyncPhase phase) {
+    _phase = phase;
+
+    if (!_phaseController.isClosed) {
+      _phaseController.add(phase);
+    }
   }
 
+  // ============================================================
+  // DISPOSE
+  // ============================================================
+
   Future<void> dispose() async {
+    if (_disposed) return;
+
     stop();
+
+    _disposed = true;
+
     await _phaseController.close();
   }
 }

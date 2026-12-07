@@ -1,9 +1,9 @@
-import 'package:careplus/database/app_database.dart';
-import 'package:careplus/models/models.dart';
-import 'package:careplus/providers/providers.dart';
-import 'package:careplus/repositories/care_repository.dart';
-import 'package:careplus/sync/outbox_service.dart';
-import 'package:careplus/sync/sync_constants.dart';
+import 'package:flowtimes/database/app_database.dart';
+import 'package:flowtimes/models/models.dart';
+import 'package:flowtimes/providers/providers.dart';
+import 'package:flowtimes/repositories/care_repository.dart';
+import 'package:flowtimes/sync/outbox_service.dart';
+import 'package:flowtimes/sync/sync_constants.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';

@@ -1,7 +1,7 @@
-import 'package:careplus/database/app_database.dart';
-import 'package:careplus/main.dart';
-import 'package:careplus/models/models.dart';
-import 'package:careplus/providers/providers.dart';
+import 'package:flowtimes/database/app_database.dart';
+import 'package:flowtimes/main.dart';
+import 'package:flowtimes/models/models.dart';
+import 'package:flowtimes/providers/providers.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';

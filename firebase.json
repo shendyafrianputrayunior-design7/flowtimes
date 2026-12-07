@@ -1,26 +1,58 @@
+
 {
   "flutter": {
     "platforms": {
       "android": {
         "default": {
-          "projectId": "careplusplus-b8166",
-          "appId": "1:1067007418899:android:097ec59e3cfb56515855e6",
+          "projectId": "aplikasi-medis",
+          "appId": "1:946707397530:android:5be19a3bf140f7eee1d823",
           "fileOutput": "android/app/google-services.json"
         }
       },
       "dart": {
         "lib/firebase_options.dart": {
-          "projectId": "careplusplus-b8166",
+          "projectId": "aplikasi-medis",
           "configurations": {
-            "android": "1:1067007418899:android:097ec59e3cfb56515855e6",
-            "ios": "1:1067007418899:ios:994cda25684e12065855e6",
-            "web": "1:1067007418899:web:9fa2a1763ef1cc855855e6"
+            "android": "1:946707397530:android:5be19a3bf140f7eee1d823",
+            "web": "1:946707397530:web:0a76fca877235628e1d823",
+            "windows": "1:946707397530:web:fb00159a14a74906e1d823"
           }
         }
       }
     }
   },
   "firestore": {
+    "rules": "firestore.rules",
     "indexes": "firestore.indexes.json"
+  },
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "default",
+      "disallowLegacyRuntimeConfig": true,
+      "ignore": [
+        "node_modules",
+        ".git",
+        "firebase-debug.log",
+        "firebase-debug.*.log",
+        "*.local"
+      ]
+    }
+  ],
+  "emulators": {
+    "auth": {
+      "port": 9099
+    },
+    "functions": {
+      "port": 5001
+    },
+    "firestore": {
+      "port": 8080
+    },
+    "ui": {
+      "enabled": true,
+      "port": 4000
+    },
+    "singleProjectMode": true
   }
 }

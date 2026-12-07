@@ -1,3 +1,4 @@
+
 /// Entity type keys used in sync outbox and Firestore collection names.
 abstract final class EntityTypes {
   static const medications = 'medications';
@@ -9,11 +10,14 @@ abstract final class EntityTypes {
   static const metricPoints = 'metric_points';
   static const shareTokens = 'share_tokens';
   static const emergencyAccess = 'emergency_access';
+  static const appointments = 'appointments';
+  static const dailyActivities = 'daily_activities';
 
-  /// Top-level Care+ user registry (`users/{user_00N}`), push-only
+  /// Top-level Care+ user registry: users/{user_00N}.
+  /// Registry ini hanya dikirim ke Firestore, tidak di-pull.
   static const users = 'users';
 
-  /// Collections nested under `users/{authUid}/…` that SyncEngine pulls
+  /// Koleksi di dalam users/{authUid}/...
   static const all = [
     medications,
     reminders,
@@ -24,6 +28,8 @@ abstract final class EntityTypes {
     metricPoints,
     shareTokens,
     emergencyAccess,
+    appointments,
+    dailyActivities,
   ];
 }
 
@@ -43,4 +49,9 @@ abstract final class SyncMetaKeys {
   static const lastPulledAt = 'lastPulledAt';
   static const lastPushAt = 'lastPushAt';
   static const seeded = 'seeded';
+
+  /// Checkpoint terpisah untuk setiap koleksi.
+  static String lastPulledAtFor(String entityType) {
+    return '${lastPulledAt}_$entityType';
+  }
 }

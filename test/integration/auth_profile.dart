@@ -1,6 +1,6 @@
-import 'package:careplus/providers/providers.dart';
-import 'package:careplus/screens/auth_screen.dart';
-import 'package:careplus/screens/forgot_password.dart';
+import 'package:flowtimes/providers/providers.dart';
+import 'package:flowtimes/screens/auth_screen.dart';
+import 'package:flowtimes/screens/forgot_password.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';

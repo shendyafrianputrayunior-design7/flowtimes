@@ -1,5 +1,5 @@
-import 'package:careplus/models/models.dart';
-import 'package:careplus/services/auth_errors.dart';
+import 'package:flowtimes/models/models.dart';
+import 'package:flowtimes/services/auth_errors.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';

@@ -1,8 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../providers/providers.dart';
 import '../models/models.dart';
 import '../widgets/shared_widgets.dart';
+
+const Color red50 = Color(0xFFFEF2F2);
+const Color red100 = Color(0xFFFECACA);
+const Color red600 = Color(0xFFDC2626);
+const Color red700 = Color(0xFFB91C1C);
 
 class MetricsScreen extends ConsumerWidget {
   const MetricsScreen({super.key});
@@ -10,9 +16,17 @@ class MetricsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final metrics = ref.watch(metricsProvider);
+
     void back() => ref.read(screenProvider.notifier).go('profile');
 
-    final keys = ['glucose', 'bp_sys', 'bp_dia', 'hr', 'weight', 'hba1c'];
+    final keys = [
+      'glucose',
+      'bp_sys',
+      'bp_dia',
+      'hr',
+      'weight',
+      'hba1c',
+    ];
 
     return Column(
       children: [
@@ -27,23 +41,26 @@ class MetricsScreen extends ConsumerWidget {
         Expanded(
           child: metrics.isEmpty
               ? const Center(
-                  child: Text(
-                    'No metrics yet',
-                    style: TextStyle(color: slate400),
-                  ),
-                )
+            child: Text(
+              'No metrics yet',
+              style: TextStyle(color: slate400),
+            ),
+          )
               : ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 100),
-                  itemCount: keys.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 16),
-                  itemBuilder: (_, i) {
-                    final series = metrics[keys[i]];
-                    if (series == null) {
-                      return const SizedBox.shrink();
-                    }
-                    return _MetricCard(series: series);
-                  },
-                ),
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 100),
+            itemCount: keys.length,
+            separatorBuilder: (_, _) =>
+            const SizedBox(height: 16),
+            itemBuilder: (_, i) {
+              final series = metrics[keys[i]];
+
+              if (series == null) {
+                return const SizedBox.shrink();
+              }
+
+              return _MetricCard(series: series);
+            },
+          ),
         ),
       ],
     );
@@ -52,6 +69,7 @@ class MetricsScreen extends ConsumerWidget {
 
 class _MetricCard extends StatelessWidget {
   final MetricSeries series;
+
   const _MetricCard({required this.series});
 
   @override
@@ -64,7 +82,7 @@ class _MetricCard extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
-        border: Border.all(color: teal100),
+        border: Border.all(color: red100),
         borderRadius: BorderRadius.circular(16),
       ),
       child: Column(
@@ -73,21 +91,26 @@ class _MetricCard extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                series.label,
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                  color: slate900,
+              Expanded(
+                child: Text(
+                  series.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: slate900,
+                  ),
                 ),
               ),
+              const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 10,
                   vertical: 4,
                 ),
                 decoration: BoxDecoration(
-                  color: teal50,
+                  color: red50,
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Text(
@@ -95,7 +118,7 @@ class _MetricCard extends StatelessWidget {
                   style: const TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
-                    color: teal700,
+                    color: red700,
                   ),
                 ),
               ),
@@ -106,7 +129,11 @@ class _MetricCard extends StatelessWidget {
             height: 60,
             child: CustomPaint(
               size: const Size(double.infinity, 60),
-              painter: _LinePainter(points: series.points, min: min, max: max),
+              painter: _LinePainter(
+                points: series.points,
+                min: min,
+                max: max,
+              ),
             ),
           ),
           const SizedBox(height: 8),
@@ -115,15 +142,24 @@ class _MetricCard extends StatelessWidget {
             children: [
               Text(
                 'Min: ${min.toStringAsFixed(min % 1 == 0 ? 0 : 1)} ${series.unit}',
-                style: const TextStyle(fontSize: 11, color: slate400),
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: slate400,
+                ),
               ),
               Text(
                 'Max: ${max.toStringAsFixed(max % 1 == 0 ? 0 : 1)} ${series.unit}',
-                style: const TextStyle(fontSize: 11, color: slate400),
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: slate400,
+                ),
               ),
               Text(
                 '${series.points.length} weeks',
-                style: const TextStyle(fontSize: 11, color: slate400),
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: slate400,
+                ),
               ),
             ],
           ),
@@ -137,6 +173,7 @@ class _LinePainter extends CustomPainter {
   final List<MetricPoint> points;
   final double min;
   final double max;
+
   const _LinePainter({
     required this.points,
     required this.min,
@@ -146,41 +183,54 @@ class _LinePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (points.length < 2) return;
+
     final range = (max - min).abs();
     final effectiveRange = range < 0.001 ? 1.0 : range;
 
     final linePaint = Paint()
-      ..color = teal600
+      ..color = red600
       ..strokeWidth = 2
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round;
 
     final dotPaint = Paint()
-      ..color = teal600
+      ..color = red600
       ..style = PaintingStyle.fill;
 
     final path = Path();
+
     for (int i = 0; i < points.length; i++) {
       final x = i / (points.length - 1) * size.width;
-      final y =
-          size.height -
-          ((points[i].value - min) / effectiveRange) * size.height;
+      final normalized =
+      ((points[i].value - min) / effectiveRange).clamp(0.0, 1.0);
+      final y = size.height - normalized * size.height;
+
       if (i == 0) {
         path.moveTo(x, y);
       } else {
         path.lineTo(x, y);
       }
     }
+
     canvas.drawPath(path, linePaint);
 
-    // Draw last point dot
+    // Draw the latest data point.
     final lastX = size.width;
-    final lastY =
-        size.height -
-        ((points.last.value - min) / effectiveRange) * size.height;
-    canvas.drawCircle(Offset(lastX, lastY), 4, dotPaint);
+    final lastNormalized =
+    ((points.last.value - min) / effectiveRange).clamp(0.0, 1.0);
+    final lastY = size.height - lastNormalized * size.height;
+
+    canvas.drawCircle(
+      Offset(lastX, lastY),
+      4,
+      dotPaint,
+    );
   }
 
   @override
-  bool shouldRepaint(_) => false;
+  bool shouldRepaint(covariant _LinePainter oldDelegate) {
+    return oldDelegate.points != points ||
+        oldDelegate.min != min ||
+        oldDelegate.max != max;
+  }
 }

@@ -1,3 +1,4 @@
+
 import 'dart:convert';
 import 'dart:math';
 
@@ -24,11 +25,11 @@ class AuthService {
     CredentialSigner? credentialSigner,
     Future<bool> Function()? appleAvailable,
   }) : _auth = auth ?? FirebaseAuth.instance,
-       _googleSignIn = googleSignIn ?? GoogleSignIn.instance,
-       _googleCredentialFactory = googleCredentialFactory,
-       _appleCredentialFactory = appleCredentialFactory,
-       _credentialSigner = credentialSigner,
-       _appleAvailable = appleAvailable;
+        _googleSignIn = googleSignIn ?? GoogleSignIn.instance,
+        _googleCredentialFactory = googleCredentialFactory,
+        _appleCredentialFactory = appleCredentialFactory,
+        _credentialSigner = credentialSigner,
+        _appleAvailable = appleAvailable;
 
   final FirebaseAuth _auth;
   final GoogleSignIn _googleSignIn;
@@ -47,7 +48,10 @@ class AuthService {
     required String email,
     required String password,
   }) {
-    return _auth.signInWithEmailAndPassword(email: email, password: password);
+    return _auth.signInWithEmailAndPassword(
+      email: email.trim(),
+      password: password,
+    );
   }
 
   Future<UserCredential> signUp({
@@ -59,11 +63,13 @@ class AuthService {
       email: email,
       password: password,
     );
+
     final trimmedName = displayName?.trim();
     if (trimmedName != null && trimmedName.isNotEmpty) {
       await credential.user?.updateDisplayName(trimmedName);
       await credential.user?.reload();
     }
+
     return credential;
   }
 
@@ -74,13 +80,16 @@ class AuthService {
   Future<void> updateDisplayName(String displayName) async {
     final user = _auth.currentUser;
     if (user == null) return;
+
     await user.updateDisplayName(displayName.trim());
     await user.reload();
   }
 
   Future<UserCredential> signInWithGoogle() async {
     if (_googleCredentialFactory != null) {
-      return _signInWithCredential(await _googleCredentialFactory());
+      return await _signInWithCredential(
+        await _googleCredentialFactory(),
+      );
     }
 
     final provider = GoogleAuthProvider()
@@ -89,31 +98,42 @@ class AuthService {
 
     try {
       if (kIsWeb) {
-        // Firebase handles the OAuth popup on web — no google_sign_in plugin.
+        // Firebase handles the OAuth popup on web.
         return await _auth.signInWithPopup(provider);
       }
 
-      // Prefer the native Firebase provider flow (Credential Manager / ASWeb).
-      // Falls back to google_sign_in when the provider flow is unavailable.
+      // Prefer native Firebase provider authentication.
+      // Fall back to google_sign_in when unavailable.
       try {
         return await _auth.signInWithProvider(provider);
       } on FirebaseAuthException catch (e) {
-        if (_isCancelCode(e.code)) throw AuthCancelledException();
-        if (!_shouldFallbackToGoogleSignIn(e)) rethrow;
+        if (_isCancelCode(e.code)) {
+          throw AuthCancelledException();
+        }
+
+        if (!_shouldFallbackToGoogleSignIn(e)) {
+          rethrow;
+        }
       } on UnimplementedError {
-        // Some platforms still need the google_sign_in plugin.
+        // Some platforms need the google_sign_in plugin.
       }
 
-      return _signInWithCredential(await _obtainGoogleCredential());
+      return await _signInWithCredential(
+        await _obtainGoogleCredential(),
+      );
     } on FirebaseAuthException catch (e) {
-      if (_isCancelCode(e.code)) throw AuthCancelledException();
+      if (_isCancelCode(e.code)) {
+        throw AuthCancelledException();
+      }
       rethrow;
     }
   }
 
   Future<UserCredential> signInWithApple() async {
     if (_appleCredentialFactory != null) {
-      return _signInWithCredential(await _appleCredentialFactory());
+      return await _signInWithCredential(
+        await _appleCredentialFactory(),
+      );
     }
 
     final provider = AppleAuthProvider();
@@ -123,36 +143,45 @@ class AuthService {
         return await _auth.signInWithPopup(provider);
       }
 
-      // Native Apple flow via Firebase (works on iOS; Android needs Service ID).
+      // Native Apple authentication via Firebase.
       try {
         return await _auth.signInWithProvider(provider);
       } on FirebaseAuthException catch (e) {
-        if (_isCancelCode(e.code)) throw AuthCancelledException();
-        // Fall back to sign_in_with_apple plugin when configured.
+        if (_isCancelCode(e.code)) {
+          throw AuthCancelledException();
+        }
+        // Continue to the plugin fallback when necessary.
       } on UnimplementedError {
-        // Continue to plugin fallback.
+        // Continue to the plugin fallback.
       }
 
       final available = _appleAvailable != null
           ? await _appleAvailable()
           : await _isAppleAvailable();
+
       if (!available) {
         throw AuthUnavailableException('apple');
       }
-      return _signInWithCredential(await _obtainAppleCredential());
+
+      return await _signInWithCredential(
+        await _obtainAppleCredential(),
+      );
     } on FirebaseAuthException catch (e) {
-      if (_isCancelCode(e.code)) throw AuthCancelledException();
+      if (_isCancelCode(e.code)) {
+        throw AuthCancelledException();
+      }
       rethrow;
     }
   }
 
   Future<void> signOut() async {
-    // Clear Firebase first so UI auth state flips even if Google hangs.
+    // Clear Firebase first so UI auth state updates promptly.
     await _auth.signOut();
+
     try {
       await _googleSignIn.signOut();
     } catch (_) {
-      // Google may not have been initialized / used.
+      // Google may not have been initialized or used.
     }
   }
 
@@ -160,50 +189,61 @@ class AuthService {
     required String email,
     required String password,
   }) async {
-    return _auth.createUserWithEmailAndPassword(
-      email: email,
+    return await _auth.createUserWithEmailAndPassword(
+      email: email.trim(),
       password: password,
     );
   }
 
-  Future<UserCredential> _signInWithCredential(AuthCredential credential) {
+  Future<UserCredential> _signInWithCredential(
+      AuthCredential credential,
+      ) async {
     final signer = _credentialSigner;
+
     if (signer != null) {
-      return signer(credential);
+      return await signer(credential);
     }
-    return _auth.signInWithCredential(credential);
+
+    return await _auth.signInWithCredential(credential);
   }
 
   Future<void> _ensureGoogleInitialized() async {
     if (_googleReady) return;
+
     await _googleSignIn.initialize(
       serverClientId: kGoogleServerClientId.isEmpty
           ? null
           : kGoogleServerClientId,
     );
+
     _googleReady = true;
   }
 
   Future<AuthCredential> _obtainGoogleCredential() async {
     await _ensureGoogleInitialized();
+
     if (!_googleSignIn.supportsAuthenticate()) {
       throw AuthUnavailableException(
         'google',
         'This platform requires a platform-specific Google button',
       );
     }
+
     try {
       final account = await _googleSignIn.authenticate(
         scopeHint: const ['email', 'profile'],
       );
+
       final idToken = account.authentication.idToken;
+
       if (idToken == null || idToken.isEmpty) {
         throw AuthUnavailableException(
           'google',
-          'Missing ID token — set GOOGLE_SERVER_CLIENT_ID dart-define '
-              '(Firebase Console → Authentication → Google → Web client ID)',
+          'Missing ID token. Set GOOGLE_SERVER_CLIENT_ID '
+              '(Firebase Console → Authentication → Google → Web client ID).',
         );
       }
+
       return GoogleAuthProvider.credential(idToken: idToken);
     } on GoogleSignInException catch (e) {
       if (e.code == GoogleSignInExceptionCode.canceled) {
@@ -225,13 +265,20 @@ class AuthService {
         ],
         nonce: nonce,
       );
+
       final idToken = apple.identityToken;
+
       if (idToken == null || idToken.isEmpty) {
-        throw AuthUnavailableException('apple', 'Missing Apple identity token');
+        throw AuthUnavailableException(
+          'apple',
+          'Missing Apple identity token',
+        );
       }
-      return OAuthProvider(
-        'apple.com',
-      ).credential(idToken: idToken, rawNonce: rawNonce);
+
+      return OAuthProvider('apple.com').credential(
+        idToken: idToken,
+        rawNonce: rawNonce,
+      );
     } on SignInWithAppleAuthorizationException catch (e) {
       if (e.code == AuthorizationErrorCode.canceled) {
         throw AuthCancelledException();
@@ -241,12 +288,13 @@ class AuthService {
   }
 
   Future<bool> _isAppleAvailable() async {
-    if (kIsWeb) return true; // Firebase popup handles web Apple when enabled.
+    if (kIsWeb) return true;
+
     switch (defaultTargetPlatform) {
       case TargetPlatform.iOS:
       case TargetPlatform.macOS:
       case TargetPlatform.android:
-        return SignInWithApple.isAvailable();
+        return await SignInWithApple.isAvailable();
       default:
         return false;
     }
@@ -260,7 +308,9 @@ class AuthService {
         code == 'user-cancelled';
   }
 
-  static bool _shouldFallbackToGoogleSignIn(FirebaseAuthException e) {
+  static bool _shouldFallbackToGoogleSignIn(
+      FirebaseAuthException e,
+      ) {
     switch (e.code) {
       case 'operation-not-allowed':
       case 'unauthorized-domain':
@@ -274,10 +324,12 @@ class AuthService {
   static String _generateNonce([int length = 32]) {
     const charset =
         '0123456789ABCDEFGHIJKLMNOPQRSTUVXYZabcdefghijklmnopqrstuvwxyz-._';
+
     final random = Random.secure();
+
     return List.generate(
       length,
-      (_) => charset[random.nextInt(charset.length)],
+          (_) => charset[random.nextInt(charset.length)],
     ).join();
   }
 

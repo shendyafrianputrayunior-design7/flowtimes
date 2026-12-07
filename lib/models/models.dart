@@ -1,5 +1,7 @@
+
 import 'package:flutter/material.dart';
-export 'medication_model.dart'; // added
+
+export 'medication_model.dart';
 
 // ── Auth / Onboarding ────────────────────────────────────────────────────────
 
@@ -7,7 +9,12 @@ class OnboardingPage {
   final IconData icon;
   final String title;
   final String subtitle;
-  const OnboardingPage({required this.icon, required this.title, required this.subtitle});
+
+  const OnboardingPage({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+  });
 }
 
 // ── User ─────────────────────────────────────────────────────────────────────
@@ -78,36 +85,44 @@ class EmergencyContact {
   final String name;
   final String relation;
   final String phone;
-  const EmergencyContact({required this.name, required this.relation, required this.phone});
+
+  const EmergencyContact({
+    required this.name,
+    required this.relation,
+    required this.phone,
+  });
 }
 
 class EmergencyAccessCode {
   final String code;
   final DateTime expiresAt;
-  final String scope; // 'full' | 'summary'
-  EmergencyAccessCode({required this.code, required this.expiresAt, required this.scope});
+  final String scope;
+
+  EmergencyAccessCode({
+    required this.code,
+    required this.expiresAt,
+    required this.scope,
+  });
 
   bool get isExpired => DateTime.now().isAfter(expiresAt);
 }
 
-// ── Medications / Reminders ───────────────────────────────────────────────────
-
-// class Medication {
-//   final String id;
-//   final String name;
-//   final String dose;
-//   final String condition;
-//   final int refills;
-//   Medication({required this.id, required this.name, required this.dose, required this.condition, required this.refills});
-// }
+// ── Medications / Reminders ──────────────────────────────────────────────────
 
 class Reminder {
   final String id;
   final String medicationName;
   final TimeOfDay time;
-  final List<bool> days; // Mon–Sun
+  final List<bool> days;
   bool enabled;
-  Reminder({required this.id, required this.medicationName, required this.time, required this.days, this.enabled = true});
+
+  Reminder({
+    required this.id,
+    required this.medicationName,
+    required this.time,
+    required this.days,
+    this.enabled = true,
+  });
 
   Reminder copyWith({
     String? id,
@@ -128,19 +143,23 @@ class Reminder {
   String get daysLabel {
     const labels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
     final active = <String>[];
+
     for (int i = 0; i < 7; i++) {
-      if (days[i]) active.add(labels[i]);
+      if (i < days.length && days[i]) {
+        active.add(labels[i]);
+      }
     }
+
     if (active.length == 7) return 'Every day';
     return active.join(' · ');
   }
 }
 
-// ── Journal ───────────────────────────────────────────────────────────────────
+// ── Journal ──────────────────────────────────────────────────────────────────
 
 class JournalEntry {
   final String id;
-  final String type; // Visit | Lab | Prescription | Procedure
+  final String type;
   final String date;
   final String facility;
   final String title;
@@ -148,6 +167,7 @@ class JournalEntry {
   final String note;
   final List<String> tags;
   final IconData icon;
+
   JournalEntry({
     required this.id,
     required this.type,
@@ -161,25 +181,120 @@ class JournalEntry {
   });
 }
 
-// ── Records / Documents ───────────────────────────────────────────────────────
+// ── Appointments ────────────────────────────────────────────────────────────
+
+class Appointment {
+  final String id;
+  final String title;
+  final String facility;
+  final String doctor;
+  final DateTime date;
+  final String note;
+
+  Appointment({
+    required this.id,
+    required this.title,
+    required this.facility,
+    required this.doctor,
+    required this.date,
+    required this.note,
+  });
+
+  Appointment copyWith({
+    String? id,
+    String? title,
+    String? facility,
+    String? doctor,
+    DateTime? date,
+    String? note,
+  }) {
+    return Appointment(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      facility: facility ?? this.facility,
+      doctor: doctor ?? this.doctor,
+      date: date ?? this.date,
+      note: note ?? this.note,
+    );
+  }
+}
+
+// ── Daily Activities ─────────────────────────────────────────────────────────
+
+class DailyActivity {
+  final String id;
+  final String title;
+  final String category;
+  final DateTime date;
+  final int hour;
+  final int minute;
+  final String note;
+  final bool isCompleted;
+
+  DailyActivity({
+    required this.id,
+    required this.title,
+    required this.category,
+    required this.date,
+    required this.hour,
+    required this.minute,
+    required this.note,
+    this.isCompleted = false,
+  });
+
+  DailyActivity copyWith({
+    String? id,
+    String? title,
+    String? category,
+    DateTime? date,
+    int? hour,
+    int? minute,
+    String? note,
+    bool? isCompleted,
+  }) {
+    return DailyActivity(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      category: category ?? this.category,
+      date: date ?? this.date,
+      hour: hour ?? this.hour,
+      minute: minute ?? this.minute,
+      note: note ?? this.note,
+      isCompleted: isCompleted ?? this.isCompleted,
+    );
+  }
+}
+
+// ── Records / Documents ──────────────────────────────────────────────────────
+
+// ── Records / Documents ──────────────────────────────────────────────────────
 
 class MedicalDocument {
   final String id;
   final IconData icon;
   final String name;
   final String source;
-  final String? ocrText; // populated after OCR import
+  final String? ocrText;
+
+  // Lokasi file di penyimpanan lokal Android.
+  final String? localPath;
+
+  // Informasi file di penyimpanan cloud.
   final String? storagePath;
   final String? downloadUrl;
+
+  // Metadata file.
   final String? mimeType;
   final int? sizeBytes;
   final DateTime? createdAt;
+
   MedicalDocument({
     required this.id,
     required this.icon,
     required this.name,
     required this.source,
     this.ocrText,
+    this.localPath,
     this.storagePath,
     this.downloadUrl,
     this.mimeType,
@@ -187,26 +302,46 @@ class MedicalDocument {
     this.createdAt,
   });
 
+  bool get hasLocalFile =>
+      localPath != null && localPath!.isNotEmpty;
+
+  bool get hasCloudFile =>
+      storagePath != null && storagePath!.isNotEmpty;
+
+  bool get hasDownloadUrl =>
+      downloadUrl != null && downloadUrl!.isNotEmpty;
+
+  bool get isPdf => mimeType == 'application/pdf';
+
+  bool get isImage =>
+      mimeType == 'image/jpeg' || mimeType == 'image/png';
+
   MedicalDocument copyWith({
     String? ocrText,
+    String? localPath,
     String? storagePath,
     String? downloadUrl,
     String? mimeType,
     int? sizeBytes,
     DateTime? createdAt,
-  }) => MedicalDocument(
+  }) {
+    return MedicalDocument(
       id: id,
       icon: icon,
       name: name,
       source: source,
       ocrText: ocrText ?? this.ocrText,
+      localPath: localPath ?? this.localPath,
       storagePath: storagePath ?? this.storagePath,
       downloadUrl: downloadUrl ?? this.downloadUrl,
       mimeType: mimeType ?? this.mimeType,
       sizeBytes: sizeBytes ?? this.sizeBytes,
       createdAt: createdAt ?? this.createdAt,
     );
+  }
 }
+
+// ── Record Share Token ───────────────────────────────────────────────────────
 
 class RecordShareToken {
   final String id;
@@ -215,6 +350,7 @@ class RecordShareToken {
   final DateTime expiresAt;
   final bool redeemed;
   final DateTime? redeemedAt;
+
   RecordShareToken({
     required this.id,
     required this.token,
@@ -223,12 +359,17 @@ class RecordShareToken {
     this.redeemed = false,
     this.redeemedAt,
   });
+
   bool get isExpired => DateTime.now().isAfter(expiresAt);
 }
 
-// ── Caregiver ─────────────────────────────────────────────────────────────────
+// ── Caregiver ────────────────────────────────────────────────────────────────
 
-enum CaregiverRole { fullAccess, viewOnly, medsOnly }
+enum CaregiverRole {
+  fullAccess,
+  viewOnly,
+  medsOnly,
+}
 
 class Caregiver {
   final String id;
@@ -239,6 +380,7 @@ class Caregiver {
   final bool notificationsEnabled;
   final String status;
   final DateTime? invitedAt;
+
   Caregiver({
     required this.id,
     required this.name,
@@ -255,38 +397,67 @@ class Caregiver {
     bool? notificationsEnabled,
     String? status,
     DateTime? invitedAt,
-  }) => Caregiver(
-        id: id, name: name, relation: relation, phone: phone,
-        role: role ?? this.role,
-        notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
-        status: status ?? this.status,
-        invitedAt: invitedAt ?? this.invitedAt,
-      );
+  }) {
+    return Caregiver(
+      id: id,
+      name: name,
+      relation: relation,
+      phone: phone,
+      role: role ?? this.role,
+      notificationsEnabled:
+      notificationsEnabled ?? this.notificationsEnabled,
+      status: status ?? this.status,
+      invitedAt: invitedAt ?? this.invitedAt,
+    );
+  }
 
   String get roleLabel {
     switch (role) {
-      case CaregiverRole.fullAccess: return 'Full access';
-      case CaregiverRole.viewOnly:   return 'View only';
-      case CaregiverRole.medsOnly:   return 'Meds only';
+      case CaregiverRole.fullAccess:
+        return 'Full access';
+      case CaregiverRole.viewOnly:
+        return 'View only';
+      case CaregiverRole.medsOnly:
+        return 'Meds only';
     }
   }
 }
 
-// ── Metrics ───────────────────────────────────────────────────────────────────
+// ── Metrics ──────────────────────────────────────────────────────────────────
 
 class MetricPoint {
   final DateTime date;
   final double value;
-  const MetricPoint({required this.date, required this.value});
+
+  const MetricPoint({
+    required this.date,
+    required this.value,
+  });
 }
 
 class MetricSeries {
   final String label;
   final String unit;
   final List<MetricPoint> points;
-  const MetricSeries({required this.label, required this.unit, required this.points});
 
-  double get latest => points.isEmpty ? 0 : points.last.value;
-  double get min => points.isEmpty ? 0 : points.map((p) => p.value).reduce((a, b) => a < b ? a : b);
-  double get max => points.isEmpty ? 0 : points.map((p) => p.value).reduce((a, b) => a > b ? a : b);
+  const MetricSeries({
+    required this.label,
+    required this.unit,
+    required this.points,
+  });
+
+  double get latest =>
+      points.isEmpty ? 0 : points.last.value;
+
+  double get min => points.isEmpty
+      ? 0
+      : points.map((p) => p.value).reduce(
+        (a, b) => a < b ? a : b,
+  );
+
+  double get max => points.isEmpty
+      ? 0
+      : points.map((p) => p.value).reduce(
+        (a, b) => a > b ? a : b,
+  );
 }

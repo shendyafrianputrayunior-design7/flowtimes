@@ -1,12 +1,15 @@
 import 'package:drift/drift.dart';
 
-/// Shared sync metadata columns mixed into every entity table
+// ── Shared Sync Columns ──────────────────────────────────────────────────────
+
 mixin SyncColumns on Table {
   TextColumn get userId => text()();
   DateTimeColumn get updatedAt => dateTime()();
   TextColumn get syncStatus => text().withDefault(const Constant('pending'))();
   DateTimeColumn get deletedAt => dateTime().nullable()();
 }
+
+// ── Medications ──────────────────────────────────────────────────────────────
 
 @DataClassName('MedicationRow')
 class Medications extends Table with SyncColumns {
@@ -20,6 +23,8 @@ class Medications extends Table with SyncColumns {
   Set<Column> get primaryKey => {id};
 }
 
+// ── Reminders ────────────────────────────────────────────────────────────────
+
 @DataClassName('ReminderRow')
 class Reminders extends Table with SyncColumns {
   TextColumn get id => text()();
@@ -32,6 +37,8 @@ class Reminders extends Table with SyncColumns {
   @override
   Set<Column> get primaryKey => {id};
 }
+
+// ── Journal Entries ──────────────────────────────────────────────────────────
 
 @DataClassName('JournalEntryRow')
 class JournalEntries extends Table with SyncColumns {
@@ -48,6 +55,40 @@ class JournalEntries extends Table with SyncColumns {
   @override
   Set<Column> get primaryKey => {id};
 }
+
+// ── Appointments / Jadwal Pemeriksaan ────────────────────────────────────────
+
+@DataClassName('AppointmentRow')
+class Appointments extends Table with SyncColumns {
+  TextColumn get id => text()();
+  TextColumn get title => text()();
+  TextColumn get facility => text()();
+  TextColumn get doctor => text()();
+  DateTimeColumn get date => dateTime()();
+  TextColumn get note => text()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+// ── Daily Activities / Aktivitas Harian ──────────────────────────────────────
+
+@DataClassName('DailyActivityRow')
+class DailyActivities extends Table with SyncColumns {
+  TextColumn get id => text()();
+  TextColumn get title => text()();
+  TextColumn get category => text()();
+  DateTimeColumn get date => dateTime()();
+  IntColumn get hour => integer()();
+  IntColumn get minute => integer()();
+  TextColumn get note => text()();
+  BoolColumn get isCompleted => boolean().withDefault(const Constant(false))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+// ── Documents ────────────────────────────────────────────────────────────────
 
 @DataClassName('DocumentRow')
 class Documents extends Table with SyncColumns {
@@ -66,6 +107,8 @@ class Documents extends Table with SyncColumns {
   Set<Column> get primaryKey => {id};
 }
 
+// ── Caregivers ───────────────────────────────────────────────────────────────
+
 @DataClassName('CaregiverRow')
 class Caregivers extends Table with SyncColumns {
   TextColumn get id => text()();
@@ -81,6 +124,8 @@ class Caregivers extends Table with SyncColumns {
   @override
   Set<Column> get primaryKey => {id};
 }
+
+// ── User Profiles ────────────────────────────────────────────────────────────
 
 @DataClassName('UserProfileRow')
 class UserProfiles extends Table with SyncColumns {
@@ -104,6 +149,8 @@ class UserProfiles extends Table with SyncColumns {
   Set<Column> get primaryKey => {id};
 }
 
+// ── Metric Points ────────────────────────────────────────────────────────────
+
 @DataClassName('MetricPointRow')
 class MetricPoints extends Table with SyncColumns {
   TextColumn get id => text()();
@@ -116,6 +163,8 @@ class MetricPoints extends Table with SyncColumns {
   @override
   Set<Column> get primaryKey => {id};
 }
+
+// ── Share Tokens ─────────────────────────────────────────────────────────────
 
 @DataClassName('ShareTokenRow')
 class ShareTokens extends Table with SyncColumns {
@@ -130,6 +179,8 @@ class ShareTokens extends Table with SyncColumns {
   Set<Column> get primaryKey => {id};
 }
 
+// ── Emergency Access Codes ───────────────────────────────────────────────────
+
 @DataClassName('EmergencyAccessRow')
 class EmergencyAccessCodes extends Table with SyncColumns {
   TextColumn get id => text()();
@@ -142,6 +193,8 @@ class EmergencyAccessCodes extends Table with SyncColumns {
   @override
   Set<Column> get primaryKey => {id};
 }
+
+// ── Sync Outbox ──────────────────────────────────────────────────────────────
 
 @DataClassName('SyncOutboxRow')
 class SyncOutbox extends Table {
@@ -158,6 +211,8 @@ class SyncOutbox extends Table {
   @override
   Set<Column> get primaryKey => {id};
 }
+
+// ── Sync Meta ────────────────────────────────────────────────────────────────
 
 @DataClassName('SyncMetaRow')
 class SyncMeta extends Table {

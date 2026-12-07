@@ -30,10 +30,7 @@ class DefaultFirebaseOptions {
           'you can reconfigure this by running the FlutterFire CLI again.',
         );
       case TargetPlatform.windows:
-        throw UnsupportedError(
-          'DefaultFirebaseOptions have not been configured for windows - '
-          'you can reconfigure this by running the FlutterFire CLI again.',
-        );
+        return windows;
       case TargetPlatform.linux:
         throw UnsupportedError(
           'DefaultFirebaseOptions have not been configured for linux - '
@@ -47,22 +44,22 @@ class DefaultFirebaseOptions {
   }
 
   static const FirebaseOptions web = FirebaseOptions(
-    apiKey: 'AIzaSyAyL_VdX_wXUT-vikYSYmCbnPjN62-Q0NA',
-    appId: '1:1067007418899:web:9fa2a1763ef1cc855855e6',
-    messagingSenderId: '1067007418899',
-    projectId: 'careplusplus-b8166',
-    authDomain: 'careplusplus-b8166.firebaseapp.com',
-    storageBucket: 'careplusplus-b8166.firebasestorage.app',
+    apiKey: 'AIzaSyBvezjfj-pNT231U09Vdv1MjDm6h4IIIWI',
+    appId: '1:946707397530:web:0a76fca877235628e1d823',
+    messagingSenderId: '946707397530',
+    projectId: 'aplikasi-medis',
+    authDomain: 'aplikasi-medis.firebaseapp.com',
+    storageBucket: 'aplikasi-medis.firebasestorage.app',
+    measurementId: 'G-LBPB3JW18X',
   );
 
   static const FirebaseOptions android = FirebaseOptions(
-    apiKey: 'AIzaSyBgaYoMkibzHv2O-bSA8Yw_sB7s8aNbC1E',
-    appId: '1:1067007418899:android:097ec59e3cfb56515855e6',
-    messagingSenderId: '1067007418899',
-    projectId: 'careplusplus-b8166',
-    storageBucket: 'careplusplus-b8166.firebasestorage.app',
+    apiKey: 'AIzaSyDY9ccazMA66vHtnkt6UrwcSeTuPNLJgJQ',
+    appId: '1:946707397530:android:5be19a3bf140f7eee1d823',
+    messagingSenderId: '946707397530',
+    projectId: 'aplikasi-medis',
+    storageBucket: 'aplikasi-medis.firebasestorage.app',
   );
-
   static const FirebaseOptions ios = FirebaseOptions(
     apiKey: 'AIzaSyCboM_bWih0qgZl2gC_G7eZBZMvrfSZuIs',
     appId: '1:1067007418899:ios:994cda25684e12065855e6',
@@ -70,5 +67,15 @@ class DefaultFirebaseOptions {
     projectId: 'careplusplus-b8166',
     storageBucket: 'careplusplus-b8166.firebasestorage.app',
     iosBundleId: 'com.example.careplus',
+  );
+
+  static const FirebaseOptions windows = FirebaseOptions(
+    apiKey: 'AIzaSyBvezjfj-pNT231U09Vdv1MjDm6h4IIIWI',
+    appId: '1:946707397530:web:fb00159a14a74906e1d823',
+    messagingSenderId: '946707397530',
+    projectId: 'aplikasi-medis',
+    authDomain: 'aplikasi-medis.firebaseapp.com',
+    storageBucket: 'aplikasi-medis.firebasestorage.app',
+    measurementId: 'G-MFGZVR9FX8',
   );
 }
